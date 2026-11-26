@@ -4,12 +4,26 @@
 \alias{sky_grid_centers}
 \title{Generate the centers of a sky grid}
 \usage{
-sky_grid_centers(angle_width)
+sky_grid_centers(
+  angle_width,
+  n_rings = 90/angle_width,
+  n_sectors = 360/angle_width
+)
 }
 \arguments{
-\item{angle_width}{positive numeric vector of length one. Width of both
-angular intervals, in degrees. Must divide 90 into a whole number of
-rings (and consequently 360 into a whole number of sectors).}
+\item{angle_width}{positive numeric vector of length one. Ring width in
+degrees. Must divide 90 into a whole number of rings when \code{n_rings}
+is omitted.}
+
+\item{n_rings}{positive integer-like numeric vector of length one. Number
+of rings, starting at zenith. Defaults to \code{90 / angle_width}.
+The product \code{n_rings * angle_width} must not exceed 90 degrees.}
+
+\item{n_sectors}{positive integer-like numeric vector of length one.
+Number of equal-width sectors covering a full turn in azimuth. Their
+width is \code{360 / n_sectors} degrees. Defaults to \code{360 / angle_width},
+giving the same width as the rings. Supply it explicitly when the
+desired sector width differs from \code{angle_width}.}
 }
 \value{
 data frame with \code{zenith} and \code{azimuth} in radians. Rows follow
@@ -21,7 +35,8 @@ zenith rings and geographic-azimuth sectors used by
 \code{\link[=sky_grid_segmentation]{sky_grid_segmentation()}}.
 }
 \details{
-The grid covers zenith angles from 0 to 90 deg and a full turn in azimuth,
+The grid covers zenith angles from 0 to \code{n_rings * angle_width} degrees
+and a full turn in azimuth,
 measured from north toward east. The reference is the sky, independently
 of the optical axis or acquisition orientation.
 
@@ -38,6 +53,9 @@ image, then \code{\link[=indices_from_coord]{indices_from_coord()}} or \code{\li
 \examples{
 query_directions <- sky_grid_centers(15)
 head(query_directions)
+# A 70-degree zenith range, with eight sectors per ring.
+centers <- sky_grid_centers(10, n_rings = 7, n_sectors = 8)
+head(centers)
 
 geometry <- list(
   model = "radial_projection",

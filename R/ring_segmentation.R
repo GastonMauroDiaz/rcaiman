@@ -8,27 +8,34 @@
 #'   `zenith` and `azimuth` in degrees, in that order. Only `zenith` is used;
 #'   `azimuth` is ignored, including its missing values.
 #' @param angle_width positive numeric vector of length one. Ring width in
-#'   degrees. Must divide 90 into a whole number of rings.
+#'   degrees. Must divide 90 into a whole number of rings when `n_rings`
+#'   is omitted.
 #' @param return character vector of length one. Output mode: `"id"` (default)
 #'   or `"angle"`.
+#' @param n_rings positive integer-like numeric vector of length one. Number
+#'   of rings, starting at zenith. Defaults to `90 / angle_width`.
+#'   The product `n_rings * angle_width` must not exceed 90 degrees.
 #'
 #' @details
 #' Rings are defined relative to the upward vertical, independently of the
 #' optical axis. Supply the acquisition orientation to [direction_image()]
 #' before segmenting. A partial view retains the same ring boundaries and IDs
 #' as a complete view of the sky.
+#' The outer boundary is `n_rings * angle_width`; it need not reach the
+#' horizon. For example, five rings of 14 degrees cover zenith angles from
+#' 0 to 70 degrees, even though 14 does not divide 90.
 #'
 #' Intervals include their upper boundary; the first also includes zero.
 #' For example, with a width of 15 deg, the first ring includes 0 through
 #' 15 deg, and the second includes angles greater than 15 through 30 deg.
-#' Missing zenith angles and directions below the horizon receive zero.
+#' Missing zenith angles and directions beyond the outer boundary receive zero.
 #' A direction exactly at zenith belongs to the first ring even when its
 #' azimuth is undefined.
 #'
 #' @return Single-layer [terra::SpatRaster-class] on the same grid as `d`.
 #'   Values are ring IDs starting at 1, or angular midpoints in degrees when
 #'   `return = "angle"`. Zero denotes cells outside the segmentation.
-#'   The object carries attribute `return`.
+#'   The object carries attributes `return`, `angle_width`, and `n_rings`.
 #' @seealso [sector_segmentation()], [sky_grid_segmentation()]
 #' @export
 #' @examples
@@ -43,20 +50,44 @@
 #' d <- direction_image(g, elevation = 32.5)
 #' rings <- ring_segmentation(d, 15)
 #' plot(rings)
-ring_segmentation <- function(d, angle_width, return = "id") {
+#' # Restrict the partition without requiring the width to divide 90.
+#' rings <- ring_segmentation(d, 14, n_rings = 5)
+#' plot(rings)
+ring_segmentation <- function(d, angle_width, return = "id",
+                              n_rings = 90 / angle_width) {
   z <- .sky_segmentation_layer(d, "zenith")
-  n <- .sky_interval_count(angle_width, 90)
+  n_rings <- .sky_ring_count(angle_width, n_rings)
   .assert_choice(return, c("id", "angle"))
-  bounds <- seq(0, 90, length.out = n + 1)
+  bounds <- seq(0, min(90, n_rings * angle_width), length.out = n_rings + 1)
   labels <- if (return == "angle") {
     (head(bounds, -1) + tail(bounds, -1)) / 2
-  } else seq_len(n)
+  } else seq_len(n_rings)
   rings <- terra::classify(z, cbind(head(bounds, -1), tail(bounds, -1), labels),
                            right = TRUE, include.lowest = TRUE, others = 0)
   rings[is.na(rings)] <- 0
   names(rings) <- "Rings"
   attr(rings, "return") <- return
+  attr(rings, "angle_width") <- angle_width
+  attr(rings, "n_rings") <- n_rings
   rings
+}
+
+.sky_partition_count <- function(n, name) {
+  .check_vector(n, "numeric", 1, sign = "positive", name = name)
+  if (n < 1 || abs(n - round(n)) >
+      64 * .Machine$double.eps * max(1, n)) {
+    stop("`", name, "` must be a positive whole number.", call. = FALSE)
+  }
+  round(n)
+}
+
+.sky_ring_count <- function(angle_width, n_rings) {
+  .check_vector(angle_width, "numeric", 1, sign = "positive")
+  n_rings <- .sky_partition_count(n_rings, "n_rings")
+  if (n_rings * angle_width > 90 + 64 * .Machine$double.eps * 90) {
+    stop("`n_rings * angle_width` must not exceed 90 degrees.", call. = FALSE)
+  }
+  n_rings
 }
 
 .sky_segmentation_layer <- function(d, layer) {

@@ -4,7 +4,7 @@
 \alias{ring_segmentation}
 \title{Assign zenith-ring labels}
 \usage{
-ring_segmentation(d, angle_width, return = "id")
+ring_segmentation(d, angle_width, return = "id", n_rings = 90/angle_width)
 }
 \arguments{
 \item{d}{\link[terra:SpatRaster-class]{terra::SpatRaster} from \code{\link[=direction_image]{direction_image()}}, with layers
@@ -12,16 +12,21 @@ ring_segmentation(d, angle_width, return = "id")
 \code{azimuth} is ignored, including its missing values.}
 
 \item{angle_width}{positive numeric vector of length one. Ring width in
-degrees. Must divide 90 into a whole number of rings.}
+degrees. Must divide 90 into a whole number of rings when \code{n_rings}
+is omitted.}
 
 \item{return}{character vector of length one. Output mode: \code{"id"} (default)
 or \code{"angle"}.}
+
+\item{n_rings}{positive integer-like numeric vector of length one. Number
+of rings, starting at zenith. Defaults to \code{90 / angle_width}.
+The product \code{n_rings * angle_width} must not exceed 90 degrees.}
 }
 \value{
 Single-layer \link[terra:SpatRaster-class]{terra::SpatRaster} on the same grid as \code{d}.
 Values are ring IDs starting at 1, or angular midpoints in degrees when
 \code{return = "angle"}. Zero denotes cells outside the segmentation.
-The object carries attribute \code{return}.
+The object carries attributes \code{return}, \code{angle_width}, and \code{n_rings}.
 }
 \description{
 Divide the sky into rings of equal zenith-angle width and label the
@@ -32,11 +37,14 @@ Rings are defined relative to the upward vertical, independently of the
 optical axis. Supply the acquisition orientation to \code{\link[=direction_image]{direction_image()}}
 before segmenting. A partial view retains the same ring boundaries and IDs
 as a complete view of the sky.
+The outer boundary is \code{n_rings * angle_width}; it need not reach the
+horizon. For example, five rings of 14 degrees cover zenith angles from
+0 to 70 degrees, even though 14 does not divide 90.
 
 Intervals include their upper boundary; the first also includes zero.
 For example, with a width of 15 deg, the first ring includes 0 through
 15 deg, and the second includes angles greater than 15 through 30 deg.
-Missing zenith angles and directions below the horizon receive zero.
+Missing zenith angles and directions beyond the outer boundary receive zero.
 A direction exactly at zenith belongs to the first ring even when its
 azimuth is undefined.
 }
@@ -51,6 +59,9 @@ geometry <- list(
 g <- set_internal_geometry(c(80, 60), geometry)
 d <- direction_image(g, elevation = 32.5)
 rings <- ring_segmentation(d, 15)
+plot(rings)
+# Restrict the partition without requiring the width to divide 90.
+rings <- ring_segmentation(d, 14, n_rings = 5)
 plot(rings)
 }
 \seealso{

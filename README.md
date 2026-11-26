@@ -196,9 +196,7 @@ cropped_bin <- crop_caim(bin, upper_left_indices, side, side)
 
 Alternatively, define an 800-by-800 equidistant destination with zenith
 at the center and north at the top. Reprojection interpolates the binary
-values; thresholding at 0.5 restores a logical image. We keep the
-interpolated raster as well, because its missing values identify the
-destination pixels without interpolated data.
+values; thresholding at 0.5 restores a logical image.
 
 ``` r
 side <- 800
@@ -217,30 +215,53 @@ bin_equi <- binarize_with_thr(reprojected_bin, 0.5)
 
 <img src="man/figures/README-example-export-comparison-1.png" alt="" width="49%" /><img src="man/figures/README-example-export-comparison-2.png" alt="" width="49%" />
 
-### Continue in hemispheR
+## Three routes to hemispheR
 
-The standardized image can be passed to
+The same classification can be passed to
 [hemispheR](https://cran.r-project.org/web/packages/hemispheR/refman/hemispheR.html)
-for gap-fraction and canopy-attribute calculations. Install it
-separately with `install.packages("hemispheR")`.
+as an image or as a table of gap fractions. Install it separately with
+`install.packages("hemispheR")`. The following routes all use seven
+zenith rings of 10 degrees and eight azimuth sectors of 45 degrees:
 
-`rcaiman` binary images contain no missing values. For this transfer,
-use `reprojected_bin` hemispheR uses the `NA` pixels outside the circle
-to infer its radius. Use `lens = "equidistant"` because that is the
-destination projection, even though the original photograph was acquired
-with an FC-E9 lens.
+1.  Reproject the binary image and let hemispheR calculate gap
+    fractions.
+2.  Calculate gap fractions on the original grid, giving each pixel
+    equal weight.
+3.  Calculate gap fractions on the original grid, weighting pixels by
+    solid angle.
+
+The second route uses the same equal-pixel weighting as hemispheR, but
+on the original projection. It need not give identical results to the
+first route: reprojection changes the sampling grid and interpolates
+values. The third route estimates the angular-area fraction occupied by
+gaps within each cell. It is an alternative weighting choice, not a
+replication of hemispheR’s gap-fraction calculation. The classification
+`bin` is the same in all three.
+
+### 1. Transfer the reprojected image
+
+Use the equidistant image prepared above. `rcaiman` binary images
+contain no missing values, so restore the reprojection’s `NA` footprint
+for this transfer: hemispheR uses the exterior missing pixels to infer
+the circle’s radius. Use `lens = "equidistant"` because that is the
+destination projection.
 
 ``` r
 library(hemispheR)
-gf <- gapfrac_fisheye(
-  reprojected_bin, 
-  maxVZA = 90, 
+
+g_equi <- set_internal_geometry(c(side, side), target_geometry)
+d_equi <- direction_image(g_equi)
+m <- !is.na(d_equi$zenith) & d_equi$zenith <= 90
+bin_equi[!m] <- NA
+gf_reprojected <- gapfrac_fisheye(
+  bin_equi,
+  maxVZA = 90,
   lens = "equidistant",
-  startVZA = 0, 
-  endVZA = 70, 
-  nrings = 7, 
+  startVZA = 0,
+  endVZA = 70,
+  nrings = 7,
   nseg = 8,
-  message = FALSE, 
+  message = FALSE,
   display = TRUE
 )
 ```
@@ -248,19 +269,92 @@ gf <- gapfrac_fisheye(
 <img src="man/figures/README-example-hemispher-1.png" alt="" width="100%" />
 
 ``` r
-canopy_fisheye(gf)
-#> # A tibble: 1 × 20
-#>   id       Le     L    LX  LXG1  LXG2  DIFN MTA.ell     x VZA     rings azimuths
-#>   <chr> <dbl> <dbl> <dbl> <dbl> <dbl> <dbl>   <dbl> <dbl> <chr>   <int>    <int>
-#> 1 Cyan   2.38  2.93  0.81  0.67  0.56  24.3      77  0.35 5_15_2…     7        8
-#> # ℹ 8 more variables: mask <chr>, lens <chr>, channel <lgl>, stretch <lgl>,
-#> #   gamma <lgl>, zonal <lgl>, method <lgl>, thd <lgl>
+canopy_reprojected <- canopy_fisheye(gf_reprojected)
 ```
 
-With hemispheR 1.1.8, these calls report that image metadata are
-unavailable. That message refers to hemispheR’s metadata tags; the
+With hemispheR 1.1.8, `gapfrac_fisheye()` reports that image metadata
+are unavailable. That message refers to hemispheR’s metadata tags; the
 geometry for this example is supplied by the standardized image and the
 explicit arguments above.
+
+### 2. Transfer gap fractions calculated without weights
+
+The calibrated external directions let us define the same angular
+intervals directly on the original grid. Each label identifies an
+intersection of a ring and a sector. The mean of a binary image within
+that cell is its gap fraction by pixel count.
+
+``` r
+sky_grid <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
+gap_fraction <- compute_mean(bin, sky_grid, return = "vector")
+```
+
+This small helper arranges the named means into the table expected by
+`canopy_fisheye()`: one row per ring, angular midpoints in degrees, and
+one `GF` column per sector. It uses the grid’s attributes and its
+`sectorID * 1000 + ringID` labels. The first ring remains subdivided, as
+in the default `first_ring_different = FALSE`.
+
+``` r
+as_hemispher_gf <- function(gap_fraction, seg, id) {
+  angle_width <- attr(seg, "angle_width")
+  n_rings <- attr(seg, "n_rings")
+  n_sectors <- attr(seg, "n_sectors")
+  labels <- outer(seq_len(n_rings), seq_len(n_sectors),
+                  function(ring, sector) sector * 1000 + ring)
+  gf <- matrix(gap_fraction[as.character(labels)],
+               nrow = n_rings, ncol = n_sectors)
+  bounds <- seq(0, 360, length.out = n_sectors + 1)
+  colnames(gf) <- paste0("GF", head(bounds, -1), "_", tail(bounds, -1))
+  data.frame(id = id, ring = (seq_len(n_rings) - 0.5) * angle_width,
+             gf, check.names = FALSE)
+}
+
+gf_pixels <- as_hemispher_gf(gap_fraction, sky_grid, id = "Cyan")
+canopy_pixels <- canopy_fisheye(gf_pixels)
+```
+
+Rows are matched by their labels, so an unobserved cell remains `NA`
+rather than becoming zero or shifting the other rows. In this example,
+all 56 cells are observed. With partial coverage, inspect the table
+before passing it to hemispheR: a missing cell is not a measured gap
+fraction, and its treatment requires a scientific decision.
+
+### 3. Transfer gap fractions calculated with solid-angle weights
+
+`compute_features()` uses `w` when calculating segment means. For a
+binary image, this gives the sum of gap-pixel weights divided by the sum
+of all valid pixel weights in the cell. The same helper formats these
+means for hemispheR.
+
+``` r
+features <- compute_features(bin, sky_grid, d, w)
+gap_fraction_w <- features$mean
+names(gap_fraction_w) <- features$id
+gf_solid_angle <- as_hemispher_gf(gap_fraction_w, sky_grid, id = "Cyan")
+canopy_solid_angle <- canopy_fisheye(gf_solid_angle)
+```
+
+All three tables are processed by the same `canopy_fisheye()` function.
+Here are selected outputs for comparison; differences reflect the
+preceding sampling and weighting choices.
+
+``` r
+comparison <- data.frame(
+  workflow = c("Reprojected image", "Original grid, equal pixel weights",
+               "Original grid, solid-angle weights"),
+  rbind(canopy_reprojected, canopy_pixels, canopy_solid_angle)[
+    c("Le", "L", "LX", "DIFN")
+  ]
+)
+knitr::kable(comparison, row.names = FALSE)
+```
+
+| workflow                           |   Le |    L |   LX |   DIFN |
+|:-----------------------------------|-----:|-----:|-----:|-------:|
+| Reprojected image                  | 2.38 | 2.93 | 0.81 | 24.294 |
+| Original grid, equal pixel weights | 2.37 | 2.93 | 0.81 | 24.352 |
+| Original grid, solid-angle weights | 2.37 | 2.93 | 0.81 | 24.381 |
 
 ## Related software
 

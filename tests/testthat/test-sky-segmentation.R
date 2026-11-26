@@ -66,3 +66,39 @@ test_that("nominal centers map to unique matching sky-grid labels", {
   expect_equal(labels, rep(1:12, 3) * 1000 + rep(1:3, each = 12))
   expect_equal(length(unique(labels)), nrow(centers))
 })
+
+test_that("explicit ring counts set the outer boundary independently of the horizon", {
+  d <- sky_test_d(c(0, 14, 14.1, 28, 69.9, 70, 70.1, 90, NA, 42, 56, 180),
+                 rep(0, 12))
+  rings <- ring_segmentation(d, 14, n_rings = 5)
+  expect_equal(as.numeric(terra::values(rings)), c(1,1,2,2,5,5,0,0,0,3,4,0))
+  angles <- ring_segmentation(d, 14, "angle", n_rings = 5)
+  expect_equal(as.numeric(terra::values(angles)), c(7,7,21,21,63,63,0,0,0,35,49,0))
+  expect_equal(attr(rings, "n_rings"), 5)
+  expect_error(ring_segmentation(d, 14, n_rings = 7), "90 degrees")
+  expect_error(ring_segmentation(d, 14, n_rings = 2.5), "whole number")
+  expect_error(sky_grid_segmentation(d, 10, n_sectors = 2.5), "n_sectors")
+  expect_error(sky_grid_segmentation(d, 10, n_sectors = 0), "positive")
+})
+
+test_that("independent subdivisions share centers, IDs and angular coverage", {
+  centers <- sky_grid_centers(10, n_rings = 7, n_sectors = 8)
+  d <- terra::rast(nrows = 7, ncols = 8, nlyrs = 2)
+  terra::values(d) <- as.matrix(centers) * 180 / pi
+  names(d) <- c("zenith", "azimuth")
+  seg <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
+  expect_equal(as.numeric(terra::values(seg)),
+               rep(1:8, 7) * 1000 + rep(1:7, each = 8))
+  expect_equal(attr(seg, "n_rings"), 7)
+  expect_equal(attr(seg, "n_sectors"), 8)
+
+  # Boundary convention, excluded directions, and the unsplit first ring.
+  d <- sky_test_d(c(0, 10, 10.1, 70, 70.1, 15, 15, 15, 15, 15, NA, 0),
+                 c(NA, 0, 45, 359.9, 0, 45, 45.1, 90, 90.1, NA, 0, 0))
+  seg <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
+  expect_equal(as.numeric(terra::values(seg)),
+               c(0,1001,1002,8007,0,1002,2002,2002,3002,0,0,1001))
+  joined <- sky_grid_segmentation(d, 10, TRUE, n_rings = 7, n_sectors = 8)
+  expect_equal(as.numeric(terra::values(joined)),
+               c(1000,1000,1002,8007,0,1002,2002,2002,3002,0,0,1000))
+})

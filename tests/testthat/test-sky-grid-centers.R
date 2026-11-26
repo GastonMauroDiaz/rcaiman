@@ -40,3 +40,17 @@ test_that("sky-grid queries locate the same sky cells in differently oriented im
     expect_equal(measured$zenith, indices$zenith, tolerance = .02)
   }
 })
+
+test_that("partial grids allow different zenith and azimuth widths", {
+  centers <- sky_grid_centers(14, n_rings = 5, n_sectors = 7)
+  expect_equal(centers$zenith, rep(seq(7, 63, 14), each = 7) * pi / 180)
+  expect_equal(centers$azimuth, rep((1:7 - 0.5) * 360 / 7, 5) * pi / 180)
+  d <- terra::rast(nrows = 5, ncols = 7, nlyrs = 2)
+  terra::values(d) <- as.matrix(centers) * 180 / pi
+  names(d) <- c("zenith", "azimuth")
+  seg <- sky_grid_segmentation(d, 14, n_rings = 5, n_sectors = 7)
+  expect_equal(as.numeric(terra::values(seg)),
+               rep(1:7, 5) * 1000 + rep(1:5, each = 7))
+  expect_error(sky_grid_centers(14, n_rings = 5), "n_sectors")
+  expect_error(sky_grid_centers(14, n_rings = 7, n_sectors = 8), "90 degrees")
+})
