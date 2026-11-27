@@ -111,7 +111,7 @@ angle represented by each pixel.
 
 ``` r
 g <- set_internal_geometry(raw$dim, raw_geometry)
-d <- direction_image(g)
+d <- direction_image(g, sensor_rotation = 0, azimuth_rotation = 0, elevation = 90)
 w <- area_weight_image(g, raw_geometry)
 m <- !is.na(g$off_axis)
 ```
@@ -121,8 +121,7 @@ m <- !is.na(g$off_axis)
 This camera has a CYGM color filter array. Splitting it produces four
 bands on the grid described by `g`. We use Cyan and select its
 flat-field calibration by aperture. The fitted surface describes
-relative instrumental response; dividing by it corrects the image before
-any reprojection.
+relative instrumental response.
 
 ``` r
 caim <- split_cfa(sensor_data, cfa_pattern = cygm$cfa_pattern)
@@ -174,9 +173,11 @@ compute_canopy_openness(bin, d, w, m = m & d$zenith <= 70)
 
 ## Prepare an image for other software
 
-Cropping and reprojection serve different purposes. Cropping changes the
-frame while preserving pixel values and the lens projection.
-Reprojection resamples the image onto a chosen projection and grid.
+Cropping changes the frame while preserving pixel values and the lens
+projection. It can be used to save disk space. It is a viable choice
+when the projection coeficients can be passed to the target software.
+Reprojection is more versatile because resamples the image onto a chosen
+projection and grid.
 
 ### Crop around the calibrated circle
 
@@ -220,25 +221,42 @@ bin_equi <- binarize_with_thr(reprojected_bin, 0.5)
 The same classification can be passed to
 [hemispheR](https://cran.r-project.org/web/packages/hemispheR/refman/hemispheR.html)
 as an image or as a table of gap fractions. Install it separately with
-`install.packages("hemispheR")`. The following routes all use seven
-zenith rings of 10 degrees and eight azimuth sectors of 45 degrees:
+`install.packages("hemispheR")`.
 
-1.  Reproject the binary image and let hemispheR calculate gap
-    fractions.
-2.  Calculate gap fractions on the original grid, giving each pixel
-    equal weight.
-3.  Calculate gap fractions on the original grid, weighting pixels by
-    solid angle.
+Chen et al. (1997, [p. 29430](https://doi.org/10.1029/97JD01107)) define
+gap fraction as the percentage of sky seen from beneath the canopy. To
+estimate that proportion from a photograph, we need to decide how each
+pixel represents the angular region being measured. Defining rings and
+sectors from calibrated directions determines which pixels belong to
+each region; it does not make their solid angles equal.
 
-The second route uses the same equal-pixel weighting as hemispheR, but
-on the original projection. It need not give identical results to the
-first route: reprojection changes the sampling grid and interpolates
-values. The third route estimates the angular-area fraction occupied by
-gaps within each cell. It is an alternative weighting choice, not a
-replication of hemispheR’s gap-fraction calculation. The classification
-`bin` is the same in all three.
+The three routes below make that distinction explicit:
+
+1.  **Reproject to equidistant and count pixels.** Use a common
+    projection and let hemispheR calculate gap fractions from the
+    standardized image.
+2.  **Count pixels on the original grid.** Avoid resampling and retain
+    equal weight per pixel, with the sampling density determined by the
+    original lens.
+3.  **Weight pixels by solid angle on the original grid.** Estimate the
+    proportion of angular area occupied by gaps, accounting for the
+    different solid angles represented by pixels.
+
+All three start from the same classification `bin` and use seven zenith
+rings of 10 degrees and eight azimuth sectors of 45 degrees.
+
+Working on the original grid also preserves the connection between image
+annotations (for example, pixels marked as sky) and the acquired pixels.
+If a calibration changes, directions, weights, and segment membership
+can be recalculated while the annotations still identify the same
+pixels.
 
 ### 1. Transfer the reprojected image
+
+Equidistant projection provides a common representation across lenses,
+but does not preserve solid angle: equal-sized pixels do not all
+represent equal angular areas. This route counts pixels after
+interpolation and renewed thresholding of the binary image.
 
 Use the equidistant image prepared above. `rcaiman` binary images
 contain no missing values, so restore the reprojection’s `NA` footprint
@@ -284,6 +302,11 @@ intervals directly on the original grid. Each label identifies an
 intersection of a ring and a sector. The mean of a binary image within
 that cell is its gap fraction by pixel count.
 
+This is the same equal-pixel averaging used by hemispheR, applied here
+without reprojection. It need not give the same result as the first
+route because the two grids distribute their samples differently within
+each angular cell.
+
 ``` r
 sky_grid <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
 gap_fraction <- compute_mean(bin, sky_grid, return = "vector")
@@ -322,10 +345,23 @@ fraction, and its treatment requires a scientific decision.
 
 ### 3. Transfer gap fractions calculated with solid-angle weights
 
+Here we interpret the proportion of visible sky as a fraction of solid
+angle within each cell. The weights `w` account for the angular area
+represented by each pixel, so regions sampled more densely by the lens
+do not contribute more simply because they contain more pixels. This
+implements the angular interpretation of gap fraction directly on the
+original grid.
+
 `compute_features()` uses `w` when calculating segment means. For a
 binary image, this gives the sum of gap-pixel weights divided by the sum
 of all valid pixel weights in the cell. The same helper formats these
 means for hemispheR.
+
+For a vertical acquisition with a radially symmetric lens, solid-angle
+weights vary little within sufficiently narrow zenith rings, so weighted
+and unweighted means can be close. With wider rings or inclined
+acquisitions, weights can vary more within a cell. Weighting corrects
+the angular representation of the samples but cannot add spatial detail.
 
 ``` r
 features <- compute_features(bin, sky_grid, d, w)
@@ -336,8 +372,10 @@ canopy_solid_angle <- canopy_fisheye(gf_solid_angle)
 ```
 
 All three tables are processed by the same `canopy_fisheye()` function.
-Here are selected outputs for comparison; differences reflect the
-preceding sampling and weighting choices.
+Here are selected outputs for comparison. Differences reflect the
+preceding resampling and weighting choices; this example compares
+workflows, rather than validating the accuracy of their final LAI
+estimates.
 
 ``` r
 comparison <- data.frame(

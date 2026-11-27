@@ -5,7 +5,7 @@
 \alias{write_caim}
 \title{Read and write canopy images}
 \usage{
-read_caim(path = NULL, fill_na = "max", fill_value = NULL)
+read_caim(path = NULL, fill_na = "max", fill_value = NULL, rgb_names = TRUE)
 
 write_caim(caim, path, bit_depth)
 }
@@ -23,6 +23,11 @@ fill with the image maximum, \code{"min"} to fill with the image minimum,
 \item{fill_value}{numeric vector of length one. Value used to fill \code{NA}
 cells when \code{fill_na = "value"}.}
 
+\item{rgb_names}{logical vector of length one. Rename the layers of a
+three-layer image to \code{"Red"}, \code{"Green"}, and \code{"Blue"}. If \code{FALSE}, keep
+the names returned by \code{\link[terra:rast]{terra::rast()}}. Images with other numbers of layers
+retain their names regardless of this argument.}
+
 \item{caim}{\link[terra:SpatRaster-class]{terra::SpatRaster} to write.}
 
 \item{bit_depth}{numeric vector of length one. Either \code{8} or \code{16}.}
@@ -30,7 +35,8 @@ cells when \code{fill_na = "value"}.}
 \value{
 \itemize{
 \item \code{read_caim()} returns a numeric \link[terra:SpatRaster-class]{terra::SpatRaster}. Layers are named
-\code{"Red"}, \code{"Green"}, and \code{"Blue"} when a three-layer image is read.
+\code{"Red"}, \code{"Green"}, and \code{"Blue"} when a three-layer image is read with
+\code{rgb_names = TRUE}.
 \item \code{write_caim()} returns nothing and is called for its side effect.
 }
 }
@@ -42,6 +48,11 @@ as an 8- or 16-bit unsigned-integer GeoTIFF.
 \code{\link[=read_caim]{read_caim()}} wraps \code{\link[terra:rast]{terra::rast()}}, so support for image formats depends on
 the capabilities of the \code{terra} package. It does not crop or resample the
 image. Use \code{\link[=crop_caim]{crop_caim()}} to define a processing geometry after reading.
+
+By default, three-layer images are assumed to be RGB and their layers are
+renamed \code{"Red"}, \code{"Green"}, and \code{"Blue"}. Use \code{rgb_names = FALSE} to keep
+the names returned by \code{\link[terra:rast]{terra::rast()}}. Naming layers does not identify
+spectral bands or perform a spectral transformation.
 
 \code{\link[=write_caim]{write_caim()}} wraps \code{\link[terra:writeRaster]{terra::writeRaster()}}. It adds the \code{.tif} extension to
 \code{path} if missing and writes \code{INT1U} data when \code{bit_depth = 8} or \code{INT2U} data
@@ -94,6 +105,14 @@ values(r) <- 1
 file <- tempfile(fileext = ".tif")
 write_caim(r, file, 8)
 read_caim(file)
+unlink(file)
+
+# Keep the names of three bands that are not RGB.
+bands <- c(r, r, r)
+names(bands) <- c("Cyan", "Magenta", "Yellow")
+file <- tempfile(fileext = ".tif")
+write_caim(bands, file, 8)
+names(read_caim(file, rgb_names = FALSE))
 unlink(file)
 
 \dontrun{

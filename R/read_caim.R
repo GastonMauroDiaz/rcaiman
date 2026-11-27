@@ -9,6 +9,11 @@
 #' the capabilities of the `terra` package. It does not crop or resample the
 #' image. Use [crop_caim()] to define a processing geometry after reading.
 #'
+#' By default, three-layer images are assumed to be RGB and their layers are
+#' renamed `"Red"`, `"Green"`, and `"Blue"`. Use `rgb_names = FALSE` to keep
+#' the names returned by [terra::rast()]. Naming layers does not identify
+#' spectral bands or perform a spectral transformation.
+#'
 #' [write_caim()] wraps [terra::writeRaster()]. It adds the `.tif` extension to
 #' `path` if missing and writes `INT1U` data when `bit_depth = 8` or `INT2U` data
 #' when `bit_depth = 16`. Files follow the standard `rcaiman` conventions and
@@ -56,12 +61,17 @@
 #'   `"value"` to fill with `fill_value`, and `"none"` to preserve `NA` values.
 #' @param fill_value numeric vector of length one. Value used to fill `NA`
 #'   cells when `fill_na = "value"`.
+#' @param rgb_names logical vector of length one. Rename the layers of a
+#'   three-layer image to `"Red"`, `"Green"`, and `"Blue"`. If `FALSE`, keep
+#'   the names returned by [terra::rast()]. Images with other numbers of layers
+#'   retain their names regardless of this argument.
 #' @param caim [terra::SpatRaster-class] to write.
 #' @param bit_depth numeric vector of length one. Either `8` or `16`.
 #'
 #' @return
 #' - `read_caim()` returns a numeric [terra::SpatRaster-class]. Layers are named
-#'   `"Red"`, `"Green"`, and `"Blue"` when a three-layer image is read.
+#'   `"Red"`, `"Green"`, and `"Blue"` when a three-layer image is read with
+#'   `rgb_names = TRUE`.
 #' - `write_caim()` returns nothing and is called for its side effect.
 #'
 #' @note
@@ -83,6 +93,14 @@
 #' file <- tempfile(fileext = ".tif")
 #' write_caim(r, file, 8)
 #' read_caim(file)
+#' unlink(file)
+#'
+#' # Keep the names of three bands that are not RGB.
+#' bands <- c(r, r, r)
+#' names(bands) <- c("Cyan", "Magenta", "Yellow")
+#' file <- tempfile(fileext = ".tif")
+#' write_caim(bands, file, 8)
+#' names(read_caim(file, rgb_names = FALSE))
 #' unlink(file)
 #'
 #' \dontrun{
@@ -120,9 +138,11 @@
 #' }
 read_caim <- function(path = NULL,
                       fill_na = "max",
-                      fill_value = NULL) {
+                      fill_value = NULL,
+                      rgb_names = TRUE) {
 
   .check_vector(path, "character", 1, allow_null = TRUE)
+  .check_vector(rgb_names, "logical", 1)
   if (is.null(path)) {
     path <- system.file("external/example.tif", package = "rcaiman")
   }
@@ -130,15 +150,8 @@ read_caim <- function(path = NULL,
   .assert_choice(fill_na, c("max", "min", "value", "none"))
   .check_vector(fill_value, "numeric", 1, allow_null = TRUE)
 
-  # When the image is a JPEG or a TIFF that is not a Geo-TIFF, rast produces a
-  # warning about unknown extent and flip the image.
-  r <- tryCatch(terra::rast(path),
-                warning = function(w) {
-                  # message("'terra::rast()' flips images that do not have CRS.",
-                  #         "This action was countered.")
-                  terra::flip(terra::rast(path))
-                }) %>%
-    suppressWarnings()
+  # Preserve image row order explicitly, including in files without georeferencing.
+  r <- terra::rast(path, noflip = TRUE)
 
   r <- set_rcaiman_geometry(r)
 
@@ -153,7 +166,7 @@ read_caim <- function(path = NULL,
     r[is.na(r)] <- value
   }
 
-  if (terra::nlyr(r) == 3) names(r) <- c("Red", "Green", "Blue")
+  if (rgb_names && terra::nlyr(r) == 3) names(r) <- c("Red", "Green", "Blue")
   r
 }
 
