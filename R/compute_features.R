@@ -14,6 +14,8 @@
 #'   from [area_weight_image()], on the same grid as `r`. Included weights must
 #'   be finite and nonnegative, or missing. Zero and missing weights contribute
 #'   no area. Relative weights suffice for means and spherical centroids.
+#'   With `NULL`, every pixel receives unit weight; areas then count pixels
+#'   and geometric averages describe the raster sampling distribution.
 #' @param features data frame returned by [compute_features()], or a user-created
 #'   table with unique nonnegative integer `id` values and numeric or logical
 #'   feature columns. Rows are matched by `id`, not by position.
@@ -35,6 +37,10 @@
 #' Geometry describes every pixel of the segment, independently of missing
 #' measurements in `r`. Radiometric means and standard deviations use `w`;
 #' [compute_mean()] instead gives every nonmissing pixel equal weight.
+#' For binary sky-canopy images, [compute_gap_fraction()] presents the mean
+#' and angular descriptors as estimates of gap fraction by segment. Its shared
+#' help page with [compute_canopy_openness()] explains the scientific uses of
+#' pixel-count and solid-angle-weighted fractions.
 #'
 #' `feature_image()` paints each selected column over its segment. Missing
 #' labels, excluded zero labels, and labels absent from `features` become `NA`.
@@ -67,9 +73,9 @@
 #'         \deqn{
 #'           A = \sum_i w_i
 #'         }
-#'      where \eqn{w_i} is the area weight associated with pixel \eqn{i}. Equal
-#'      weighted areas therefore represent approximate equal portions of
-#'      angular space regardless of image position. Its units follow `w`:
+#'      where \eqn{w_i} is the area weight associated with pixel \eqn{i}. With
+#'      solid-angle weights, equal weighted areas represent approximately equal
+#'      portions of angular space regardless of image position. Its units follow `w`:
 #'      relative weights give relative area, not steradians.
 #'     }
 #'
@@ -155,7 +161,17 @@
 #'     affect this geometric descriptor. Zero or missing weights do not contribute;
 #'     a missing direction with positive weight makes the centroid undefined.
 #'     Both angles are `NA` when total weight is zero or the mean vector has
-#'     numerically zero length.}
+#'     numerically zero length. Azimuth is also `NA` when the mean direction
+#'     is at a pole.}
+#'
+#'   \item{`zenith_mean`, `zenith_min`, `zenith_max`}{
+#'     Weighted arithmetic mean and observed range of pixel zenith angles,
+#'     in radians. These describe the segment's directions with positive
+#'     weights, independently of missing measurements in `r`. All three are
+#'     `NA` if no positive weight is present or a contributing zenith angle
+#'     is missing. The range describes pixel-center directions, not nominal
+#'     cell boundaries or pixel edges. Unlike the spherical centroid's zenith,
+#'     `zenith_mean` retains the inclination of a complete zenith ring.}
 #'
 #'   \item{`planar_centroid_row`, `planar_centroid_col`}{
 #'     Geometric centroid of the segment in the image plane. The centroid is
@@ -189,21 +205,24 @@
 #' features <- compute_features(r, seg, d, w)
 #' head(features)
 #' plot(feature_image(seg, features, c("mean", "area")))
-compute_features <- function(r, seg, d, w, ignore_label_0 = TRUE) {
+compute_features <- function(r, seg, d, w = NULL, ignore_label_0 = TRUE) {
   .assert_single_layer(r)
   .assert_same_geom(r, seg)
   z <- .sky_segmentation_layer(d, "zenith")
   a <- .sky_segmentation_layer(d, "azimuth")
   .assert_same_geom(r, z)
-  .assert_single_layer(w)
-  .assert_same_geom(r, w)
   labels <- .feature_labels(seg, ignore_label_0)
   included <- !is.na(labels$index)
   values <- terra::values(r, mat = FALSE)
-  weights <- terra::values(w, mat = FALSE)
+  weights <- NULL
+  if (!is.null(w)) {
+    .assert_single_layer(w)
+    .assert_same_geom(r, w)
+    weights <- terra::values(w, mat = FALSE)
+    .check_vector(weights[included], "numeric", allow_na = TRUE,
+                  sign = "nonnegative", name = "w")
+  }
   .check_vector(as.numeric(values[included]), "numeric", allow_na = TRUE, name = "r")
-  .check_vector(weights[included], "numeric", allow_na = TRUE,
-                sign = "nonnegative", name = "w")
   f <- compute_features_cpp(
     values = values,
     labels = labels$index,

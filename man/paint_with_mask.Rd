@@ -12,9 +12,9 @@ see \code{\link[=normalize_min_max]{normalize_min_max()}}. Only images with one 
 supported.}
 
 \item{m}{optional logical \link[terra:SpatRaster-class]{terra::SpatRaster} with one layer, on the
-same grid as \code{bin}, and without missing values. \code{TRUE} selects pixels within
-the upper hemisphere. When \code{NULL}, all observed upper-hemisphere pixels
-with available \code{bin} and \code{w} values are used.}
+same grid as \code{bin}, and without missing values. \code{TRUE} selects pixels for
+canopy openness. When \code{NULL}, all observed upper-hemisphere pixels with
+available \code{bin} and \code{w} values are used.}
 
 \item{color}{character vector of length one or numeric vector of length
 three. Fill color. If character, it is converted to RGB automatically. If

@@ -42,6 +42,11 @@ struct FeatureAccumulator {
   double sum_y = 0.0;
   double sum_z = 0.0;
 
+  double sum_weighted_zenith = 0.0;
+  double zenith_min = R_PosInf;
+  double zenith_max = R_NegInf;
+  bool missing_zenith = false;
+
   double sum_xx = 0.0;
   double sum_yy = 0.0;
   double sum_zz = 0.0;
@@ -262,6 +267,13 @@ DataFrame compute_features_cpp(
       a.sum_x += weight * x;
       a.sum_y += weight * y;
       a.sum_z += weight * z;
+      if (NumericVector::is_na(theta)) {
+        a.missing_zenith = true;
+      } else {
+        a.sum_weighted_zenith += weight * theta;
+        a.zenith_min = std::min(a.zenith_min, theta);
+        a.zenith_max = std::max(a.zenith_max, theta);
+      }
     }
 
     a.sum_xx += x * x;
@@ -336,6 +348,9 @@ DataFrame compute_features_cpp(
 
   NumericVector centroid_zenith(n_segments);
   NumericVector centroid_azimuth(n_segments);
+  NumericVector zenith_mean(n_segments, NA_REAL);
+  NumericVector zenith_min(n_segments, NA_REAL);
+  NumericVector zenith_max(n_segments, NA_REAL);
 
   NumericVector perimeter(n_segments);
 
@@ -378,6 +393,12 @@ DataFrame compute_features_cpp(
 
     perimeter[i] = a.perimeter;
 
+    if (a.area > 0.0 && !a.missing_zenith) {
+      zenith_mean[i] = a.sum_weighted_zenith / a.area;
+      zenith_min[i] = a.zenith_min;
+      zenith_max[i] = a.zenith_max;
+    }
+
     if (a.area > 0.0) {
 
       double mx = a.sum_x / a.area;
@@ -406,7 +427,8 @@ DataFrame compute_features_cpp(
         if (az < 0.0)
           az += 2.0 * M_PI;
 
-        centroid_azimuth[i] = az;
+        centroid_azimuth[i] = std::hypot(mx, my) >
+          64.0 * std::numeric_limits<double>::epsilon() ? az : NA_REAL;
 
       } else {
 
@@ -495,6 +517,9 @@ DataFrame compute_features_cpp(
     // _["weighted_centroid_col"] = weighted_centroid_col,
     _["spherical_centroid_zenith"] = centroid_zenith,
     _["spherical_centroid_azimuth"] = centroid_azimuth,
+    _["zenith_mean"] = zenith_mean,
+    _["zenith_min"] = zenith_min,
+    _["zenith_max"] = zenith_max,
     _["stringsAsFactors"] = false
   );
 }

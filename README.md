@@ -230,6 +230,20 @@ pixel represents the angular region being measured. Defining rings and
 sectors from calibrated directions determines which pixels belong to
 each region; it does not make their solid angles equal.
 
+The two names used in this field reflect different scientific uses. In
+the point-quadrat theory developed by [Nilson
+(1971)](https://doi.org/10.1016/0002-1571(71)90092-6), gap frequency is
+the probability of zero foliage contacts along a specified direction.
+Narrow zenith rings help retain that directional meaning when estimating
+LAI. Canopy openness describes angular sky exposure, also relevant to
+the radiation environment.
+[CIMES](https://doi.org/10.1016/j.compag.2011.10.001) calculates
+openness by weighting segment gap fractions by their solid angles. With
+pixel solid-angle weights, `compute_gap_fraction()` and
+`compute_canopy_openness()` give the same fraction for the same observed
+region. Their shared help page explains this connection and the choice
+of weights.
+
 The three routes below make that distinction explicit:
 
 1.  **Reproject to equidistant and count pixels.** Use a common
@@ -245,11 +259,17 @@ The three routes below make that distinction explicit:
 All three start from the same classification `bin` and use seven zenith
 rings of 10 degrees and eight azimuth sectors of 45 degrees.
 
+<div style="background-color: #f0f4f8; padding: 15px; border-left: 4px solid #6482a0;">
+
+**Note**
+
 Working on the original grid also preserves the connection between image
 annotations (for example, pixels marked as sky) and the acquired pixels.
 If a calibration changes, directions, weights, and segment membership
 can be recalculated while the annotations still identify the same
-pixels.
+pixels. This is important when working with `fit_cie_model()`.
+
+</div>
 
 ### 1. Transfer the reprojected image
 
@@ -309,12 +329,12 @@ each angular cell.
 
 ``` r
 sky_grid <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
-gap_fraction <- compute_mean(bin, sky_grid, return = "vector")
+gap_fraction <- compute_gap_fraction(bin, sky_grid, d)
 ```
 
-This small helper arranges the named means into the table expected by
-`canopy_fisheye()`: one row per ring, angular midpoints in degrees, and
-one `GF` column per sector. It uses the grid’s attributes and its
+This small helper arranges the segment fractions into the table expected
+by `canopy_fisheye()`: one row per ring, angular midpoints in degrees,
+and one `GF` column per sector. It uses the grid’s attributes and its
 `sectorID * 1000 + ringID` labels. The first ring remains subdivided, as
 in the default `first_ring_different = FALSE`.
 
@@ -325,7 +345,7 @@ as_hemispher_gf <- function(gap_fraction, seg, id) {
   n_sectors <- attr(seg, "n_sectors")
   labels <- outer(seq_len(n_rings), seq_len(n_sectors),
                   function(ring, sector) sector * 1000 + ring)
-  gf <- matrix(gap_fraction[as.character(labels)],
+  gf <- matrix(gap_fraction$gap_fraction[match(as.vector(labels), gap_fraction$id)],
                nrow = n_rings, ncol = n_sectors)
   bounds <- seq(0, 360, length.out = n_sectors + 1)
   colnames(gf) <- paste0("GF", head(bounds, -1), "_", tail(bounds, -1))
@@ -352,10 +372,10 @@ do not contribute more simply because they contain more pixels. This
 implements the angular interpretation of gap fraction directly on the
 original grid.
 
-`compute_features()` uses `w` when calculating segment means. For a
-binary image, this gives the sum of gap-pixel weights divided by the sum
-of all valid pixel weights in the cell. The same helper formats these
-means for hemispheR.
+`compute_gap_fraction()` uses the weighted means and angular descriptors
+from `compute_features()`. For a binary image, the mean is the sum of
+gap-pixel weights divided by the sum of all valid pixel weights in the
+cell. The same helper formats these fractions for hemispheR.
 
 For a vertical acquisition with a radially symmetric lens, solid-angle
 weights vary little within sufficiently narrow zenith rings, so weighted
@@ -364,12 +384,36 @@ acquisitions, weights can vary more within a cell. Weighting corrects
 the angular representation of the samples but cannot add spatial detail.
 
 ``` r
-features <- compute_features(bin, sky_grid, d, w)
-gap_fraction_w <- features$mean
-names(gap_fraction_w) <- features$id
+gap_fraction_w <- compute_gap_fraction(bin, sky_grid, d, w)
 gf_solid_angle <- as_hemispher_gf(gap_fraction_w, sky_grid, id = "Cyan")
 canopy_solid_angle <- canopy_fisheye(gf_solid_angle)
 ```
+
+The returned table also describes the observed directions of each
+segment, including sky and vegetation. `zenith_mean`, `zenith_min`, and
+`zenith_max` are in radians and refer to pixel-center directions with
+positive weight. They describe the coverage actually present, rather
+than the constructor’s nominal intervals. A partial field of view or a
+mask can make these differ.
+
+``` r
+head(gap_fraction_w[c("id", "gap_fraction", "zenith_mean", "zenith_min", "zenith_max")])
+#>     id gap_fraction zenith_mean  zenith_min zenith_max
+#> 1 1001   1.00000000   0.1166092 0.006568652  0.1743880
+#> 2 1002   0.71418383   0.2711610 0.174581315  0.3489936
+#> 3 1003   0.58248431   0.4417467 0.349136263  0.5234993
+#> 4 1004   0.07771352   0.6143724 0.523625325  0.6979679
+#> 5 1005   0.03571198   0.7878399 0.698180822  0.8726233
+#> 6 1006   0.04636318   0.9616670 0.872737955  1.0471905
+```
+
+The spherical-centroid columns describe the direction of the segment’s
+resultant vector. They should not replace a ring’s inclination: a
+complete, symmetric ring has its resultant towards zenith. The helper
+above deliberately uses nominal ring midpoints for hemispheR, retaining
+the original IDs to match cells. Scripts that need the observed angular
+descriptors can use the returned table directly. Neither description
+reconstructs an unobserved part of a cell.
 
 All three tables are processed by the same `canopy_fisheye()` function.
 Here are selected outputs for comparison. Differences reflect the
