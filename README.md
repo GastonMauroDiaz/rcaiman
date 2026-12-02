@@ -231,7 +231,7 @@ sectors from calibrated directions determines which pixels belong to
 each region; it does not make their solid angles equal.
 
 The two names used in this field reflect different scientific uses. In
-the point-quadrat theory developed by [Nilson
+the point-quadrat theory formulation of [Nilson
 (1971)](https://doi.org/10.1016/0002-1571(71)90092-6), gap frequency is
 the probability of zero foliage contacts along a specified direction.
 Narrow zenith rings help retain that directional meaning when estimating

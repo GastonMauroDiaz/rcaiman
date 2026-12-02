@@ -57,13 +57,7 @@
 #' path <- system.file("external/DSCN4500.JPG", package = "rcaiman")
 #' caim <- read_caim(path)
 #' g <- set_internal_geometry(my_entry$jpeg$dim, jpeg_geometry)
-#' ff <- flat_field_image(g$off_axis,
-#'                        "simple_polynomial",
-#'                        jpeg_radiometry$parameters$`0`$Blue)
-#' plot(ff)
-#' r <- apply_flat_field(caim$Blue, ff)
-#' plot(r)
-#' r <- invert_gamma_correction(r, 2.2)
+#' r <- invert_gamma_correction(caim$Blue, 2.2)
 #' plot(r)
 #'
 #' d <- direction_image(g)

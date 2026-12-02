@@ -100,7 +100,7 @@
 #' orientation. Inclining the system can change the observed portion of the
 #' canopy and therefore its measured fraction. No reprojection is performed.
 #' Weights from [area_weight_image()] use its local solid-angle approximation
-#' and currently support radial models; other valid weights can be supplied.
+#' and currently support radial models. Other valid weights can be supplied.
 #'
 #' @return
 #' `compute_gap_fraction()` returns a data frame, ordered by segment `id`, with:
@@ -136,7 +136,7 @@
 #' d <- direction_image(g, elevation = 32.5)
 #' w <- area_weight_image(g, geometry)
 #'
-#' # Illustrative binary pattern; supply a classification in real analyses.
+#' # Illustrative binary pattern.
 #' bin <- g$internal_azimuth < 180
 #' seg <- sky_grid_segmentation(d, 10, n_rings = 7, n_sectors = 8)
 #' gf_pixels <- compute_gap_fraction(bin, seg, d)
